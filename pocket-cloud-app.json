@@ -1,0 +1,32 @@
+{
+  "name": "sound-caster",
+  "displayName": "Sound Caster",
+  "version": "1.1.1",
+  "description": "Whole-house Google Cast speaker & group controller, local music library, mic intercom & local TTS caster",
+  "port": 3600,
+  "basePath": "/sound-caster",
+  "routePrefix": "/sound-caster",
+  "hostname": "sound-caster.local",
+  "healthPath": "/sound-caster/api/health",
+  "entry": "server.js",
+  "sharedLibs": [
+    "event-bus",
+    "media-core",
+    "app-kit",
+    "ui-kit"
+  ],
+  "defaultRole": "web",
+  "icon": "SC",
+  "color": "#14b8a6",
+  "defaultEnv": {
+    "PORT": "3600",
+    "HTTPS_PORT": "3643",
+    "BASE_PATH": "/sound-caster",
+    "NODE_ENV": "production",
+    "SOUND_CASTER_STREAM_HOST": "127.0.0.1",
+    "CLUSTER_AGENT_URL": "http://127.0.0.1:8080",
+    "MQTT_HOST": "127.0.0.1",
+    "MQTT_FALLBACK_HOST": "",
+    "MQTT_PORT": "1883"
+  }
+}

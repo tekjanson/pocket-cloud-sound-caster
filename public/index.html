@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Sound Caster" />
+  <meta name="theme-color" content="#050811" />
+  <title>Sound Caster · Pocket Cloud</title>
+  <link rel="stylesheet" href="./shared-ui/tokens.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <a class="back-link" id="topBackLink" href="/">← Pocket Cloud</a>
+      <div class="brand">
+        <div class="badge">SC</div>
+        <div>
+          <h1 id="brandTitle" class="pc-brand-h1">Sound Caster</h1>
+          <div class="xs" id="subStatus">Scanning LAN Google Cast speakers &amp; multi-room groups...</div>
+        </div>
+      </div>
+    </div>
+    <div class="row">
+      <span class="pill" id="pillVersion">v—</span>
+      <span class="pill" id="pillSpeakers">Speakers: —</span>
+      <span class="pill" id="pillMqtt">MQTT: —</span>
+      <button class="btn btn-sm" id="btnRescan" type="button">↻ Rescan Cast</button>
+    </div>
+  </header>
+
+  <main class="container" id="mainShell">
+    <div class="https-banner pcu-u-6b99de" id="httpsBanner">
+      <div>
+        <strong class="pcu-u-e785b9">🔒 Enable Live Hands-Free Mic (Offline Trusted HTTPS)</strong>
+        <div class="xs">Browsers require HTTPS for live mic streaming ("Say something → auto-broadcast"). Trust the Pocket Cloud Local Root CA once, then open HTTPS.</div>
+      </div>
+      <div class="row">
+        <a class="btn btn-sky btn-sm" id="btnTrustCa" href="/trust-ca" target="_blank">🛡️ Trust CA Once</a>
+        <a class="btn btn-primary btn-sm" id="btnOpenHttps" href="#">Open Live Mic Mode (HTTPS)</a>
+      </div>
+    </div>
+
+    <div id="stationView" class="pcu-u-6b99de"></div>
+
+    <div id="fullView" class="pcu-u-ba41ca">
+      <section class="card pcu-u-5cd628" id="nowPlayingCard"></section>
+
+      <section class="deck">
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">🔊 1. Whole-House Speakers &amp; Cast Groups</div>
+            <span class="xs" id="selectedTargetHint">Select speaker or group</span>
+          </div>
+
+          <div class="xs pcu-u-ce0629">Multi-Room Groups</div>
+          <div class="target-grid pcu-u-da12f2" id="groupGrid"></div>
+
+          <div class="xs pcu-u-ce0629">Room Speakers</div>
+          <div class="target-grid" id="speakerGrid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hd">
+            <div class="card-title">🎙️ 2. Voice Broadcast &amp; Announcements</div>
+            <span class="pill sky" id="intercomTargetBadge">Target: All</span>
+          </div>
+
+          <div class="chips pcu-u-761d3a" id="voiceModeChips">
+            <button class="chip active" data-vmode="tap" type="button">⚡ Tap &amp; Speak</button>
+            <button class="chip" data-vmode="vox" type="button">🟢 Hands-Free Vox</button>
+            <button class="chip" data-vmode="ptt" type="button">🎙️ Hold to Talk</button>
+          </div>
+
+          <div class="row pcu-u-761d3a">
+            <select id="chimeSelect" class="pcu-u-a7cd55" aria-label="chime Select">
+              <option value="pa">Chime: PA Two-Tone</option>
+              <option value="doorbell">Chime: Doorbell</option>
+              <option value="dinner">Chime: Dinner Bell</option>
+              <option value="bedtime">Chime: Bedtime</option>
+              <option value="none">No Chime</option>
+            </select>
+            <select id="announceVolSelect" class="pcu-u-7ecda1" aria-label="announce Vol Select">
+              <option value="">Vol: Current</option>
+              <option value="45">Vol: 45%</option>
+              <option value="60">Vol: 60%</option>
+              <option value="75">Vol: 75%</option>
+              <option value="90">Vol: 90%</option>
+            </select>
+          </div>
+
+          <div id="pttLiveWrap">
+            <button class="ptt-btn" id="btnPtt" type="button">
+              <span id="pttIcon">⚡</span>
+              <span id="pttLabel">Tap &amp; Speak (Auto-Broadcasts When You Pause)</span>
+            </button>
+            <div class="meter-track">
+              <div class="meter-fill" id="micMeter"></div>
+              <div class="meter-thresh pcu-u-c1147e" id="micThreshMarker"></div>
+            </div>
+            <div class="between pcu-u-fe7b49">
+              <span class="xs" id="vadStatusText">Ready — tap once, say something, and it broadcasts automatically.</span>
+              <div class="row pcu-u-e51ab5">
+                <span class="xs">Sensitivity</span>
+                <input id="vadSensitivity" type="range" min="1" max="8" value="3" class="pcu-u-fb0164" aria-label="vad Sensitivity" />
+              </div>
+            </div>
+          </div>
+
+          <div id="micFallbackWrap" class="pcu-u-8a77e5">
+            <div class="between pcu-u-33fcd4">
+              <span class="xs" id="micContextNote"></span>
+              <label class="btn btn-sm btn-sky pcu-u-3b6a3a">
+                🎤 Record &amp; Cast Voice Clip
+                <input id="micFileInput" type="file" accept="audio/*" capture="microphone" class="pcu-u-6b99de" aria-label="mic File Input" />
+              </label>
+            </div>
+          </div>
+
+          <hr class="pcu-u-81fc7d" />
+
+          <div class="xs pcu-u-58a414">Local Text-to-Speech Announcement</div>
+          <div class="row pcu-u-761d3a">
+            <input id="ttsInput" type="text" placeholder="Dinner is ready! Come downstairs..." class="pcu-u-2f7ab6" aria-label="Dinner is ready! Come downstairs..." />
+            <button class="btn btn-primary" id="btnSpeak" type="button">Speak</button>
+          </div>
+
+          <div class="xs pcu-u-58a414">Instant Local Soundboard (100% Offline)</div>
+          <div class="chips">
+            <button class="chip" data-tone="pa" type="button">🔔 PA Chime</button>
+            <button class="chip" data-tone="dinner" type="button">🍽️ Dinner Bell</button>
+            <button class="chip" data-tone="doorbell" type="button">🚪 Doorbell</button>
+            <button class="chip" data-tone="bedtime" type="button">🌙 Bedtime</button>
+            <button class="chip" data-tone="pink" type="button">🌊 Pink Noise</button>
+            <button class="chip" data-tone="brown" type="button">🌧️ Brown Noise</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-hd">
+          <div class="card-title">🗣️ Two-Speaker Room Intercoms</div>
+          <span class="xs">Pair any two speakers for instant room-to-room walkie-talkie &amp; Station Mode</span>
+        </div>
+
+        <div class="row pcu-u-761d3a">
+          <select id="icSpeakerA" class="pcu-u-4ad81d" aria-label="ic Speaker A"></select>
+          <button class="btn btn-sm" id="btnSwapIntercom" title="Swap A and B" type="button">⇄</button>
+          <select id="icSpeakerB" class="pcu-u-4ad81d" aria-label="ic Speaker B"></select>
+          <input id="icNameInput" type="text" placeholder="Pair name (optional)" class="pcu-u-7d5fc4" aria-label="Pair name (optional)" />
+          <button class="btn btn-primary" id="btnCreateIntercom" type="button">+ Pair Speakers</button>
+        </div>
+
+        <div class="chips pcu-u-761d3a" id="icQuickSuggestions"></div>
+        <div class="intercom-grid" id="intercomGrid"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-hd">
+          <div class="card-title">🎵 3. Music Library, Queue &amp; Streams</div>
+          <div class="chips" id="libTabs">
+            <button class="chip active" data-tab="music" type="button">Local Music (<span id="countMusic">0</span>)</button>
+            <button class="chip" data-tab="presets" type="button">Radio &amp; Streams (<span id="countPresets">0</span>)</button>
+            <button class="chip" data-tab="queue" type="button">Queue (<span id="countQueue">0</span>)</button>
+            <button class="chip" data-tab="activity" type="button">Activity</button>
+          </div>
+        </div>
+
+        <div id="tabMusic">
+          <div class="dropzone pcu-u-da12f2" id="dropzone">
+            <div><strong>Drop MP3 / FLAC / WAV / M4A / OGG files here</strong> or click to upload to local cluster library</div>
+            <input id="musicUploadInput" type="file" accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg" multiple class="pcu-u-6b99de" aria-label="music Upload Input" />
+          </div>
+          <div class="row pcu-u-761d3a">
+            <input id="musicSearch" type="text" placeholder="Filter local tracks..." class="pcu-u-2f7ab6" aria-label="Filter local tracks..." />
+            <button class="btn btn-sm btn-sky" id="btnCastCd" type="button">💿 Cast Audio CD (SuperDrive)</button>
+          </div>
+          <div class="list-stack" id="musicList"></div>
+        </div>
+
+        <div id="tabPresets" class="pcu-u-6b99de">
+          <div class="row pcu-u-761d3a">
+            <input id="customUrlInput" type="url" placeholder="http://... or https://... stream URL (MP3/AAC/WAV/FLAC)" class="pcu-u-471dcf" aria-label="http://... or https://... stream URL (MP3/AAC/WAV/FLAC)" />
+            <input id="customTitleInput" type="text" placeholder="Stream name (optional)" class="pcu-u-aae040" aria-label="Stream name (optional)" />
+            <button class="btn btn-primary" id="btnCastUrl" type="button">Cast URL</button>
+            <button class="btn btn-sm" id="btnSavePreset" type="button">+ Save Preset</button>
+          </div>
+          <div class="list-stack" id="presetList"></div>
+        </div>
+
+        <div id="tabQueue" class="pcu-u-6b99de">
+          <div class="between pcu-u-761d3a">
+            <div class="row">
+              <button class="btn btn-sm" id="btnShuffle" type="button">Shuffle: OFF</button>
+              <button class="btn btn-sm" id="btnRepeat" type="button">Repeat: OFF</button>
+            </div>
+            <button class="btn btn-sm btn-danger" id="btnClearQueue" type="button">Clear Queue</button>
+          </div>
+          <div class="list-stack" id="queueList"></div>
+        </div>
+
+        <div id="tabActivity" class="pcu-u-6b99de">
+          <div class="list-stack" id="activityList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast pcu-u-6b99de" id="toast"></div>
+
+  <script src="./shared-ui/dom.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
