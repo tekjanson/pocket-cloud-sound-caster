@@ -154,6 +154,8 @@ function inferCastRoomId(friendlyName, isGroup = false, roomOverrides = {}) {
   if (/bath/i.test(s)) return "upstairs_bathroom";
   if (/office/i.test(s)) return "office";
   if (/dining/i.test(s)) return "dining_room";
+  if (/bedroom\s*2|guest\s*room/i.test(s)) return "bedroom_2";
+  if (/nursery/i.test(s)) return "nursery";
   if (/garage/i.test(s)) return "garage";
   if (/basement/i.test(s)) return "basement";
   if (/foyer|entry/i.test(s)) return "foyer";

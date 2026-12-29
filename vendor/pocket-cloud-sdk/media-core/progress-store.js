@@ -175,7 +175,10 @@ function createProgressStore({
         (dur > 0 && (progressPct >= rule.completePct || (pos >= rule.minRecordSec && remaining <= rule.completeRemainingSec)))
     );
 
-    // Don't clobber a deeper saved bookmark with a tiny start position unless forced/completed
+    // Don't clobber a deeper saved bookmark with a tiny start position unless completed or explicitly allowed
+    if (!completed && !opts.allowReset && pos < rule.minRecordSec && existing && existing.positionSec >= rule.minRecordSec) {
+      return existing;
+    }
     if (!completed && !force && pos < rule.minRecordSec) {
       return existing;
     }

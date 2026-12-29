@@ -3,6 +3,14 @@
 const { hmsToSec } = require("../media-model");
 const { execOnNode, extractMarkedJson } = require("./node-rpc");
 
+const CONSOLE_HIDE_SNIPPET = [
+  "if [ ! -S /tmp/.X11-unix/X0 ]; then",
+  "  sudo -n sh -c 'echo 0 > /sys/class/graphics/fbcon/cursor_blink' >/dev/null 2>&1 || true",
+  "  [ -w /dev/tty1 ] && printf '\\033[?25l\\033[2J\\033[H' > /dev/tty1 2>/dev/null || true",
+  "  [ -w /dev/fb0 ] && dd if=/dev/zero of=/dev/fb0 bs=65536 count=256 >/dev/null 2>&1 || true",
+  "fi",
+].join("\n");
+
 async function execKodiRpcBatch(node, calls) {
   const payloadB64 = Buffer.from(JSON.stringify(calls), "utf8").toString("base64");
   const pyCode = [
@@ -51,8 +59,14 @@ async function execKodiRpcBatch(node, calls) {
 }
 
 async function ensureKodiRunning(node) {
-  const probeCmd =
-    "python3 -c \"import socket; s=socket.create_connection(('127.0.0.1',9090),1); s.close(); print('__KODI_UP__')\" 2>/dev/null || echo __KODI_DOWN__";
+  const probeCmd = [
+    "if python3 -c \"import socket; s=socket.create_connection(('127.0.0.1',9090),1); s.close()\" 2>/dev/null; then",
+    CONSOLE_HIDE_SNIPPET,
+    "  echo __KODI_UP__",
+    "else",
+    "  echo __KODI_DOWN__",
+    "fi",
+  ].join("\n");
   const check = await execOnNode(node, probeCmd, 5000);
   if (String(check.stdout || "").includes("__KODI_UP__")) return;
 
@@ -137,6 +151,7 @@ async function ensureKodiRunning(node) {
     "  if [ ! -S /tmp/.X11-unix/X0 ]; then",
     `    python3 -c "import base64;exec(base64.b64decode('${drmReleaseB64}'))" >/dev/null 2>&1 || true`,
     "  fi",
+    CONSOLE_HIDE_SNIPPET,
     "  if [ -S /tmp/.X11-unix/X0 ]; then",
     "    DISPLAY=:0 setsid nohup kodi-standalone </dev/null >/tmp/kodi-cast.log 2>&1 &",
     "  else",

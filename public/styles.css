@@ -200,3 +200,23 @@ input[type="range"] { accent-color: var(--accent); cursor: pointer; }
 .pcu-u-7d5fc4 { flex:1;min-width:140px;padding:7px 10px;font-size:13px; }
 .pcu-u-471dcf { flex:2;min-width:220px; }
 .pcu-u-aae040 { flex:1;min-width:140px; }
+
+/* Sound Caster Disney Motion Signatures */
+.target-card {
+  transition: transform var(--pc-dur-fast, 160ms) var(--pc-ease-spring), border-color var(--pc-dur-fast, 160ms) ease, box-shadow var(--pc-dur-base, 240ms) ease;
+}
+
+.target-card:active {
+  transform: scale(0.985);
+}
+
+.target-card.playing {
+  border-color: rgba(20, 184, 166, 0.65);
+  box-shadow: 0 0 18px rgba(20, 184, 166, 0.24);
+  animation: pcPulseHold var(--pc-dur-ambient, 2800ms) ease-in-out infinite;
+}
+
+.btn:active {
+  transform: scale(1.02, 0.95);
+}
+

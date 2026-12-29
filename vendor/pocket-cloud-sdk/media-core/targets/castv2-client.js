@@ -3,6 +3,8 @@
 const tls = require("tls");
 
 const DEFAULT_MEDIA_RECEIVER = "CC1AD845";
+const YOUTUBE_APP_ID = "233637DE";
+const YOUTUBE_MUSIC_APP_ID = "2DB7CC49";
 const NS_CONNECTION = "urn:x-cast:com.google.cast.tp.connection";
 const NS_HEARTBEAT = "urn:x-cast:com.google.cast.tp.heartbeat";
 const NS_RECEIVER = "urn:x-cast:com.google.cast.receiver";
@@ -527,7 +529,7 @@ async function mediaCommand(host, port = 8009, command, params = {}, opts = {}) 
         } catch {}
       }
 
-      if (!mediaSessionId) {
+      if (!mediaSessionId || (cmd === "STOP" && (app.appId === YOUTUBE_MUSIC_APP_ID || app.appId === YOUTUBE_APP_ID))) {
         if (cmd === "STOP") {
           await request(NS_RECEIVER, "receiver-0", { type: "STOP", sessionId: app.sessionId }, { waitType: "RECEIVER_STATUS" });
           return { ok: true, command: cmd, stoppedReceiver: true };
@@ -540,15 +542,23 @@ async function mediaCommand(host, port = 8009, command, params = {}, opts = {}) 
         payload.currentTime = Math.max(0, Number(params.currentTime || 0));
       }
 
-      const res = await request(NS_MEDIA, app.transportId, payload, { waitType: "MEDIA_STATUS", reqTimeoutMs: 4500 });
-      const item = Array.isArray(res.data && res.data.status) ? res.data.status[0] || {} : {};
-      return {
-        ok: true,
-        command: cmd,
-        mediaSessionId,
-        playerState: item.playerState || null,
-        currentTime: typeof item.currentTime === "number" ? item.currentTime : null,
-      };
+      try {
+        const res = await request(NS_MEDIA, app.transportId, payload, { waitType: "MEDIA_STATUS", reqTimeoutMs: 4500 });
+        const item = Array.isArray(res.data && res.data.status) ? res.data.status[0] || {} : {};
+        return {
+          ok: true,
+          command: cmd,
+          mediaSessionId,
+          playerState: item.playerState || null,
+          currentTime: typeof item.currentTime === "number" ? item.currentTime : null,
+        };
+      } catch (err) {
+        if (cmd === "STOP" && app.sessionId) {
+          await request(NS_RECEIVER, "receiver-0", { type: "STOP", sessionId: app.sessionId }, { waitType: "RECEIVER_STATUS" });
+          return { ok: true, command: cmd, stoppedReceiver: true };
+        }
+        throw err;
+      }
     },
     opts
   );
@@ -556,6 +566,8 @@ async function mediaCommand(host, port = 8009, command, params = {}, opts = {}) 
 
 module.exports = {
   DEFAULT_MEDIA_RECEIVER,
+  YOUTUBE_APP_ID,
+  YOUTUBE_MUSIC_APP_ID,
   NS_CONNECTION,
   NS_HEARTBEAT,
   NS_RECEIVER,

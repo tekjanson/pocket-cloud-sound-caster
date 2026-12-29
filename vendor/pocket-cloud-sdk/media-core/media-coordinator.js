@@ -8,6 +8,14 @@ function makeSessionId(providerId) {
   return `sess_${providerId}_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`;
 }
 
+function cacheBustUrl(url, token) {
+  if (!url) return url;
+  const tok = encodeURIComponent(String(token || Date.now()));
+  const base = String(url).replace(/([?&])v=[^&]*/g, "$1").replace(/[?&]$/, "");
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}v=${tok}`;
+}
+
 function createMediaCoordinator({
   provider,
   providerId = "media",
@@ -20,6 +28,7 @@ function createMediaCoordinator({
   trackerIntervalMs = 5000,
   sessionPublishIntervalMs = 15000,
   onChange = null,
+  skipProviderOnCommand = false,
 } = {}) {
   const emitter = new EventEmitter();
   let activeSession = null;
@@ -111,8 +120,21 @@ function createMediaCoordinator({
     if (s.media.timelineOwner === "source" && typeof provider.getSourceStatus === "function") {
       const src = await provider.getSourceStatus().catch(() => ({ available: false }));
       if (src && src.available) {
+        if (src.state === "stopped") {
+          return { alive: false, sourceStatus: src };
+        }
         s.positionSec = Math.max(0, Math.round(Number(src.time) || 0));
-        if (src.length > 0) s.durationSec = Math.round(Number(src.length));
+        if (src.length > 0 && !(s.durationSec > 300 && src.length < 60)) {
+          s.durationSec = Math.round(Number(src.length));
+        }
+        if (typeof src.title === "number" && src.title >= 0 && s.media && s.media.metadata && s.media.metadata.discKind === "dvd") {
+          const liveTitle = Math.floor(src.title) + 1;
+          s.liveTitle = liveTitle;
+          if (src.length > 300) {
+            s.media.trackNumber = liveTitle;
+            s.media.metadata.title = liveTitle;
+          }
+        }
         s.state = src.paused ? "paused" : "playing";
         s.chapter = src.chapter !== undefined ? src.chapter : s.chapter;
         s.chapters = src.chapters !== undefined ? src.chapters : s.chapters;
@@ -540,8 +562,13 @@ function createMediaCoordinator({
         }
 
         if (action === "seek" || action === "chapter" || action === "rate") {
-          if (action === "seek" || action === "chapter") clearPendingPostSeek();
+          let myEpoch = null;
+          if (action === "seek" || action === "chapter") {
+            clearPendingPostSeek();
+            myEpoch = ++seekEpoch;
+          }
           const r = await provider.controlSource(action, params);
+          if (r && r.superseded) return r;
           await refreshSessionPosition();
           if (progressStore && s.media) {
             progressStore.recordProgress(s.media, {
@@ -554,16 +581,78 @@ function createMediaCoordinator({
             });
           }
           if (action === "seek" || action === "chapter") {
-            schedulePostSeekRecue(s);
+            if (r && r.restarted) {
+              if (myEpoch === seekEpoch && activeSession && activeSession.sessionId === s.sessionId) {
+                const token = (r.stream && r.stream.hlsGen) || Date.now();
+                const isHlsTarget = Boolean(target && target.playerStreamKind === "hls" && s.media.mediaKind !== "audio");
+                if (isHlsTarget && s.streamUrl) {
+                  s.streamUrl = cacheBustUrl(s.streamUrl, token);
+                } else if (r.stream && r.stream.url && !isHlsTarget) {
+                  s.streamUrl = r.stream.url;
+                }
+                const baseRel = (r.stream && r.stream.hlsRelativeUrl) || s.streamUrlRel || "/hls/stream.m3u8";
+                const freshRelUrl = s.media.mediaKind !== "audio" ? cacheBustUrl(baseRel, token) : baseRel;
+                s.streamUrlRel = freshRelUrl;
+                if (drivers && drivers.browser) {
+                  drivers.browser.broadcastPlayerCommand({ type: "seek-sync", streamUrl: freshRelUrl });
+                }
+                if (s.state === "paused") {
+                  pendingRecueAfterResume = true;
+                } else if (target && target.online && (target.kind === "kodi" || target.kind === "android" || target.kind === "desktop")) {
+                  const drvRecue = drivers.getDriver(target.kind);
+                  if (drvRecue) {
+                    recueInFlight = drvRecue
+                      .play(target, {
+                        streamUrl: s.streamUrl,
+                        media: s.media,
+                        playerPageUrl: s.playerPageUrl,
+                      })
+                      .catch(() => {})
+                      .finally(() => {
+                        recueInFlight = null;
+                      });
+                  }
+                }
+              }
+            } else {
+              schedulePostSeekRecue(s);
+            }
           }
           publishSessionState(true);
           emitMediaEvent(action === "seek" ? "playback_seeked" : `playback_${action}`, s, {
             actor,
             summary: `${action} on '${s.media.title}' -> ${s.positionSec}s`,
           });
-          emitChange(action);
+          emitChange(action, { restarted: Boolean(r && r.restarted), streamUrlRel: s.streamUrlRel || null });
           return r;
         }
+      }
+    }
+
+    // Standalone source control (e.g. "Watch Right Here" inline browser player without a target session)
+    if (!s && typeof provider.getSourceStatus === "function" && ["seek", "chapter", "rate", "pause", "resume", "play", "toggle"].includes(action)) {
+      const srcBefore = await provider.getSourceStatus().catch(() => ({ available: false }));
+      if (srcBefore.available) {
+        const r = await provider.controlSource(action, params);
+        if (action === "pause" || action === "resume" || action === "play" || action === "toggle") {
+          const nowPaused = Boolean(r && r.source && r.source.paused);
+          if (drivers && drivers.browser) {
+            drivers.browser.broadcastPlayerCommand({ type: "pause-set", paused: nowPaused });
+          }
+          emitChange(nowPaused ? "paused" : "resumed");
+          return r;
+        }
+        if ((action === "seek" || action === "chapter") && !(r && r.superseded)) {
+          const token = (r && r.stream && r.stream.hlsGen) || Date.now();
+          const relUrl = r && r.stream && r.stream.hlsRelativeUrl ? cacheBustUrl(r.stream.hlsRelativeUrl, token) : null;
+          if (drivers && drivers.browser && relUrl) {
+            drivers.browser.broadcastPlayerCommand({ type: "seek-sync", streamUrl: relUrl });
+          }
+          emitChange(action, { restarted: Boolean(r && r.restarted), streamUrlRel: relUrl });
+          return r;
+        }
+        emitChange(action);
+        return r;
       }
     }
 
@@ -723,14 +812,16 @@ function createMediaCoordinator({
 
   function wireMqttCommands() {
     if (!bus || typeof bus.onCommand !== "function") return;
-    commandUnsubs.push(
-      bus.onCommand("media", providerId, async (action, params) => {
-        if (action === "play" && params.media) {
-          return play({ media: params.media, targetId: params.targetId, resume: params.resume, startAtSec: params.startAtSec, options: params.options || {}, actor: params.actor || "automation" });
-        }
-        return control(params.targetId || null, action, params, { actor: params.actor || "automation" });
-      })
-    );
+    if (!skipProviderOnCommand) {
+      commandUnsubs.push(
+        bus.onCommand("media", providerId, async (action, params) => {
+          if (action === "play" && params.media) {
+            return play({ media: params.media, targetId: params.targetId, resume: params.resume, startAtSec: params.startAtSec, options: params.options || {}, actor: params.actor || "automation" });
+          }
+          return control(params.targetId || null, action, params, { actor: params.actor || "automation" });
+        })
+      );
+    }
     commandUnsubs.push(
       bus.onCommand("media", "session/+", async (action, params, meta) => {
         const sessId = meta.scope.split("/")[1];

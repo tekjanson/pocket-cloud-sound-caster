@@ -9,11 +9,13 @@ const path = require("path");
 const { loadShared } = require("./lib/shared-loader");
 const { createLibrary } = require("./lib/library");
 const { createTtsService } = require("./lib/tts");
+const { createYouTubeMusicService } = require("./lib/youtube-music");
 const { createCastManager, resolveLanIp } = require("./lib/cast-manager");
 const { generateChimeWav, generateAmbientWav } = require("./lib/wav-synth");
 const { ensureSelfSignedCert } = require("./lib/tls-cert");
 
 const eventBus = loadShared("event-bus");
+const commandBus = loadShared("command-bus");
 const appKit = loadShared("app-kit");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -94,6 +96,12 @@ function createSoundCasterApp(opts = {}) {
 
   const library = opts.library || createLibrary({ dataDir: opts.dataDir || null });
   const tts = opts.tts || createTtsService({ clusterAgentUrl, clusterToken: process.env.CLUSTER_TOKEN || "" });
+  const ytm = opts.ytm || createYouTubeMusicService({
+    cacheDir: path.join(library.rootDir, "ytm-cache"),
+    cookiesPath: opts.ytCookiesPath,
+    ytdlpPath: opts.ytdlpPath,
+    upstreamUrl: opts.ytUpstreamUrl,
+  });
   const manager = createCastManager({
     port,
     basePath,
@@ -102,12 +110,146 @@ function createSoundCasterApp(opts = {}) {
     bus,
     library,
     tts,
+    ytm,
     driver: opts.driver,
     discoverFn: opts.discoverFn,
     discoverIntervalMs: opts.discoverIntervalMs !== undefined ? opts.discoverIntervalMs : 60000,
     pollIntervalMs: opts.pollIntervalMs !== undefined ? opts.pollIntervalMs : 10000,
     streamHost: lanIp,
     castCacheFile: opts.castCacheFile,
+    buttonTriggers: opts.buttonTriggers,
+    enableButtonTriggers: opts.enableButtonTriggers,
+  });
+
+  const cmdProvider = commandBus.createCommandProvider({
+    bus,
+    app: "sound-caster",
+    instanceId: nodeId,
+    version: PKG_VERSION,
+    httpBaseUrl: `http://127.0.0.1:${port}${basePath}`,
+    log: (msg) => console.log(msg),
+    actions: [
+      {
+        id: "sound.announce",
+        domain: "sound",
+        scope: "speakers",
+        action: "announce",
+        title: "Announce TTS over speakers",
+        description: "Synthesize and play a spoken announcement on Google Cast speakers",
+        safetyLevel: "safe",
+        privacyMin: "household",
+        aliases: ["announce", "intercom announce", "speak on speakers"],
+        paramsSchema: {
+          type: "object",
+          required: ["text"],
+          properties: {
+            text: { type: "string", minLength: 1 },
+            targetId: { type: "string" },
+            chime: { type: "string" },
+            volume: { type: "number" },
+          },
+        },
+        handler: async (params) => {
+          const out = await manager.announceText(params);
+          return { ...out, summary: out.ok ? `Announced: ${String(params.text).slice(0, 60)}` : out.error };
+        },
+      },
+      {
+        id: "sound.volume",
+        domain: "sound",
+        scope: "speakers",
+        action: "volume",
+        title: "Set speaker volume",
+        description: "Set or mute volume on a Google Cast speaker or group",
+        safetyLevel: "safe",
+        privacyMin: "household",
+        aliases: ["speaker volume", "set speaker volume"],
+        paramsSchema: {
+          type: "object",
+          properties: {
+            targetId: { type: "string" },
+            sessionId: { type: "string" },
+            volume: { type: "number", minimum: 0, maximum: 100 },
+            muted: { type: "boolean" },
+          },
+        },
+        handler: async (params) => {
+          const action = typeof params.muted === "boolean" ? "mute" : "volume";
+          const out = await manager.control({
+            targetId: params.targetId || null,
+            sessionId: params.sessionId || null,
+            action,
+            value: params.volume ?? params.value ?? null,
+            muted: params.muted ?? null,
+          });
+          return { ...out, summary: out.ok ? `Speaker ${action} updated` : out.error };
+        },
+      },
+      {
+        id: "sound.play",
+        domain: "sound",
+        scope: "speakers",
+        action: "play",
+        title: "Play audio on speakers",
+        description: "Play a library track, preset, tone, or URL on Google Cast speakers",
+        safetyLevel: "safe",
+        privacyMin: "household",
+        aliases: ["play sound", "play music on speakers"],
+        paramsSchema: {
+          type: "object",
+          properties: {
+            targetId: { type: "string" },
+            trackId: { type: "string" },
+            presetId: { type: "string" },
+            url: { type: "string" },
+            tone: { type: "string" },
+          },
+        },
+        handler: async (params) => {
+          const out = await manager.play(params);
+          return { ...out, summary: out.ok ? "Playback started on speakers" : out.error };
+        },
+      },
+      {
+        id: "sound.stop",
+        domain: "sound",
+        scope: "speakers",
+        action: "stop",
+        title: "Stop speaker playback",
+        description: "Stop active Google Cast speaker playback",
+        safetyLevel: "safe",
+        privacyMin: "household",
+        aliases: ["stop speakers", "stop music"],
+        paramsSchema: {
+          type: "object",
+          properties: { targetId: { type: "string" }, sessionId: { type: "string" } },
+        },
+        handler: async (params) => {
+          const out = await manager.control({
+            targetId: params.targetId || null,
+            sessionId: params.sessionId || null,
+            action: "stop",
+          });
+          return { ...out, summary: out.ok ? "Stopped speaker playback" : out.error };
+        },
+      },
+      {
+        id: "sound.speakers.list",
+        domain: "sound",
+        scope: "speakers",
+        action: "list",
+        title: "List speakers and groups",
+        description: "List discovered Google Cast speakers, groups, and active sessions",
+        safetyLevel: "safe",
+        privacyMin: "household",
+        aliases: ["list speakers", "show speakers"],
+        paramsSchema: { type: "object", properties: {} },
+        handler: async () => {
+          const targets = manager.getTargets();
+          return { ok: true, targets, count: targets.length, summary: `Found ${targets.length} speaker target(s)` };
+        },
+      },
+    ],
   });
 
   const sseClients = new Set();
@@ -140,6 +282,7 @@ function createSoundCasterApp(opts = {}) {
       httpsOrigin: getHttpsOrigin(),
       clusterHttpsOrigin: getClusterHttpsOrigin(),
       tlsSource: activeTlsSource,
+      ytmAuth: ytm.getAuthStatus(),
       mqtt: {
         connected: Boolean(mq.connected),
         host: mq.activeHost || null,
@@ -195,6 +338,7 @@ function createSoundCasterApp(opts = {}) {
           speakersCount: targets.filter((t) => !t.isGroup).length,
           groupsCount: targets.filter((t) => t.isGroup).length,
           intercomsCount: manager.listIntercoms().length,
+          ytmAuth: ytm.getAuthStatus(),
         });
       }
 
@@ -360,10 +504,36 @@ function createSoundCasterApp(opts = {}) {
         return sendJson(res, 200, out);
       }
 
+      if (p === "/api/cmd/execute" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        return cmdProvider.handleHttpExecute(req, res, body);
+      }
+
       if (p === "/api/announce" && req.method === "POST") {
         const body = await readJsonBody(req);
         const out = await manager.announceText(body);
         return sendJson(res, 200, out);
+      }
+
+      if (p === "/api/ytm/resolve" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const parsed = ytm.parseYouTubeUrl(body && body.url);
+        if (!parsed) return sendJson(res, 400, { ok: false, error: "Invalid YouTube or YouTube Music URL" });
+        const out = await ytm.resolvePlaylist(parsed);
+        return sendJson(res, 200, out);
+      }
+
+      if (p.startsWith("/stream/ytm/") && (req.method === "GET" || req.method === "HEAD")) {
+        const videoId = decodeURIComponent(p.slice("/stream/ytm/".length)).replace(/\.[a-z0-9]+$/i, "");
+        const entry = await ytm.ensureAudioFile(videoId);
+        if (entry && entry.absPath) {
+          return library.streamFileWithRange(req, res, entry.absPath, entry.contentType);
+        }
+        if (entry && entry.remoteStreamUrl) {
+          res.writeHead(302, { Location: entry.remoteStreamUrl });
+          return res.end();
+        }
+        return sendJson(res, 404, { error: "YouTube Music stream unavailable" });
       }
 
       if (p.startsWith("/stream/track/") && (req.method === "GET" || req.method === "HEAD")) {
@@ -413,6 +583,7 @@ function createSoundCasterApp(opts = {}) {
 
   async function start() {
     if (bus && typeof bus.start === "function") bus.start();
+    cmdProvider.start();
     manager.start();
     await new Promise((resolve) => server.listen(port, "0.0.0.0", resolve));
     if (httpsPort !== 0) {
@@ -456,6 +627,7 @@ function createSoundCasterApp(opts = {}) {
     }
     sseClients.clear();
     await manager.stop();
+    cmdProvider.stop();
     if (bus && typeof bus.stop === "function") bus.stop();
     await new Promise((resolve) => server.close(() => resolve()));
     if (httpsServer) {

@@ -1,7 +1,7 @@
 {
   "name": "sound-caster",
   "displayName": "Sound Caster",
-  "version": "1.1.1",
+  "version": "1.1.14",
   "description": "Whole-house Google Cast speaker & group controller, local music library, mic intercom & local TTS caster",
   "port": 3600,
   "basePath": "/sound-caster",
@@ -13,7 +13,9 @@
     "event-bus",
     "media-core",
     "app-kit",
-    "ui-kit"
+    "ui-kit",
+    "command-bus",
+    "context-router"
   ],
   "defaultRole": "web",
   "icon": "SC",

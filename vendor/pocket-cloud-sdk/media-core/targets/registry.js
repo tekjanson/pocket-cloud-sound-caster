@@ -242,7 +242,13 @@ function createTargetRegistry({
 
   async function getTarget(targetId, opts = {}) {
     const targets = await getTargets(opts);
-    return targets.find((t) => t.id === targetId) || null;
+    const exact = targets.find((t) => t.id === targetId);
+    if (exact) return exact;
+    const stripped = String(targetId || "").replace(/^(?:kodi|vlc|android):/i, "");
+    if (stripped && stripped !== targetId) {
+      return targets.find((t) => t.id === stripped) || null;
+    }
+    return null;
   }
 
   async function publishTargets(activeSessions = []) {
